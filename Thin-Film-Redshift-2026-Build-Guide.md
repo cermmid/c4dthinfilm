@@ -9,7 +9,114 @@ autor **@karpik.visual**) w **nowym node editorze Redshifta w Cinema 4D 2026**.
 > eksporter, który zserializowałby stary graf do nowego formatu poza C4D.
 > Oryginał to ~200 węzłów (ręczna, spektralna symulacja interferencji), więc
 > zamiast przeklikiwać je „na ślepo", odtwarzamy **ten sam efekt wizualny**
-> natywnym, fizycznym thin-filmem Redshifta — kilka węzłów zamiast dwustu.
+> w postaci małej, przenośnej grupy węzłów.
+
+> **Który wariant wybrać?**
+> - **[Sekcja A — Rampa jako kolor (zalecane)](#a--samodzielna-rampa-kolor-do-podpięcia-gdziekolwiek)** — samodzielna grupa, która zwraca **kolor** opalizacji. Wpinasz go gdziekolwiek: Reflection Color, Coat Color, Emission… Tak działa oryginał karpika (CubicPulse → RS Color Make = kolor).
+> - **[Sekcja B — Wbudowany Thin Film](#b--wariant-z-wbudowanym-thin-film)** — fizyczny thin-film w Standard Material. Prostszy, ale „zamknięty" w materiale.
+
+---
+
+## A — Samodzielna rampa (kolor) do podpięcia gdziekolwiek
+
+Cel: jedna grupa węzłów z **wyjściem koloru**, sterowana suwakami
+**Film Width / Offset / Power / Scale**, którą przeciągasz na dowolne wejście
+koloru w Standard Material.
+
+### A.1. Idea
+
+Kolor opalizacji = **odczyt z gradientu (RS Ramp)** w pozycji zależnej od
+**kąta patrzenia** (lub grubości / dowolnego sygnału). Sama rampa zastępuje
+3 grupy `CubicPulse` z oryginału — to ona koduje odpowiedź spektralną R/G/B.
+
+### A.2. Węzły (po kolei)
+
+1. **Driver — sygnał wejściowy.** Wybierz jedno:
+   - **RS Fresnel** (`Nodes ▸ Other ▸ Fresnel`) — output ~0 na wprost, ~1 pod kątem. Klasyczna opalizacja zależna od kąta (jak bańka).
+   - **RS State ▸ Facing Ratio** — to samo, inaczej liczone.
+   - **RS Curvature** — opalizacja na krawędziach.
+   - **dowolna tekstura grubości** (mapa skali szarości) — jeśli chcesz sterować grubością mapą.
+2. **RS Math (Mul)** — `Input1` = Driver, `Input2` = **Film Width**
+   (ile cykli kolorów; np. `3`).
+3. **RS Math (Add)** — `Input1` = wyjście Mul, `Input2` = **Offset**
+   (przesuwa barwy; np. `0`).
+4. **RS Math (Power)** *(opcjonalnie)* — `Base` = wyjście Add, `Exponent` =
+   **Power** (kontrast/ostrość przejść; np. `0.7`).
+5. **Zawijanie w pętlę (banding)** — żeby kolory się **powtarzały**, a nie
+   rozciągały raz na 0–1. Dwie drogi:
+   - **a)** w węźle **RS Ramp** włącz **Input Mode / Wrap = Repeat** (jeśli
+     dostępne) — wtedy wartości >1 zawijają się same. Najprościej.
+   - **b)** wstaw **RS Math (Sin)** → **RS Math (Range/Change Range)**
+     z `Old Min/Max = -1..1`, `New Min/Max = 0..1`. To daje gładką oscylację
+     0→1→0 (dokładnie jak `Sin`+`Range` w oryginale).
+6. **RS Ramp** (`Nodes ▸ Color ▸ Ramp`), tryb **Color**: `Input` = wynik kroku 5.
+   Ustaw kolory opalizacji (patrz A.4).
+7. **Output koloru rampy** = gotowy sygnał. **Tu kończy się grupa.**
+
+### A.3. Graf
+
+```
+Driver (RS Fresnel / Curvature / tekstura)
+        │
+   RS Math (Mul: × Film Width)          ← Film Width = liczba cykli kolorów
+        │
+   RS Math (Add: + Offset)              ← Offset = przesunięcie barw
+        │
+   RS Math (Power: ^ Power)  (opcj.)    ← Power = kontrast przejść
+        │
+   [zawijanie: RS Ramp Repeat  LUB  Sin → Range(-1..1→0..1)]
+        │
+   RS Ramp (Color, kolory opalizacji)
+        │
+   ●── OUTPUT COLOR ──►  wepnij w: Reflection ▸ Color
+                                    Coat ▸ Color
+                                    Emission ▸ Color
+                                    Base ▸ Color  (płaski wariant)
+```
+
+### A.4. Kolory rampy (soap bubble / Newton series)
+
+Tryb interpolacji **Smooth**. Knoty (pozycja → kolor), pierwszy i ostatni
+identyczne dla bezszwowej pętli:
+
+| Poz. | Kolor (RGB 0–1) | Opis |
+|---|---|---|
+| 0.00 | (0.85, 0.10, 0.55) | magenta |
+| 0.16 | (0.20, 0.20, 0.95) | niebieski |
+| 0.33 | (0.10, 0.85, 0.90) | cyan |
+| 0.50 | (0.20, 0.90, 0.25) | zielony |
+| 0.66 | (0.95, 0.90, 0.15) | żółty |
+| 0.83 | (0.95, 0.45, 0.10) | pomarańcz / czerwień |
+| 1.00 | (0.85, 0.10, 0.55) | magenta (= 0.00) |
+
+### A.5. Zrób z tego grupę i wypromuj suwaki
+
+1. Zaznacz węzły z kroków 2–6 (bez Drivera, żeby driver był wymienny) →
+   RMB → **Group Nodes**.
+2. Na grupie wypromuj **wejścia**: Film Width, Offset, Power, oraz wejście
+   Drivera; i **wyjście**: Color. (RMB na porcie → **Expose** / przeciągnij do
+   krawędzi grupy.)
+3. **Scale** zrealizuj jako mnożnik na samym Driverze **przed** grupą
+   (np. tekstura × Scale), albo jako dodatkowy wypromowany `Mul` wewnątrz.
+4. **Save Node as Asset** → grupa ląduje w Asset Browser i wpinasz ją w każdym
+   materiale.
+
+### A.6. Gdzie wpiąć wyjście (gotowe przepisy)
+
+- **Reflection ▸ Color** + `Metalness = 1`, `Roughness ~0.15` → opalizujący metal / olej.
+- **Coat ▸ Color** + `Coat Weight = 1` na ciemnej bazie → lakier z tęczowym połyskiem (bez ruszania bazy).
+- **Emission ▸ Color** (+ niski Weight) → świecąca opalizacja.
+- **Base ▸ Color** → płaski, malarski efekt bez fizyki odbić.
+
+> Wskazówka: dla realizmu wpinaj w **Coat Color** lub **Reflection Color** —
+> opalizacja powinna żyć w warstwie odbiciowej, nie w diffuse.
+
+---
+
+## B — Wariant z wbudowanym Thin Film
+
+> Poniżej oryginalny wariant fizyczny (wszystko w Standard Material). Wybierz
+> go, jeśli nie potrzebujesz przenośnego wyjścia koloru.
 
 ---
 
