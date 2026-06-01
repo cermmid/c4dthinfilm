@@ -29,49 +29,71 @@ Kolor opalizacji = **odczyt z gradientu (RS Ramp)** w pozycji zależnej od
 **kąta patrzenia** (lub grubości / dowolnego sygnału). Sama rampa zastępuje
 3 grupy `CubicPulse` z oryginału — to ona koduje odpowiedź spektralną R/G/B.
 
+> ### ⚠️ Najczęstszy błąd: gdzie i czym mnożyć
+> **Liczba cykli powstaje PRZED rampą, na skalarnym (Float) sygnale Drivera —
+> nigdy na kolorowym wyjściu rampy.** RS Math Mul ma dwa tryby i to one są
+> źródłem problemu:
+> - **Float Mul za rampą** → traktuje kolor jako 1 liczbę → wyjście **czarno-białe**.
+> - **Vector Mul za rampą** → mnoży kolor po składowych → tylko **jasność/saturacja**, zero cykli.
+>
+> Dlatego **× Film Width** wstawiasz w trybie **Float**, na wyjściu Drivera
+> (Fresnel daje skalar → po Float Mul nadal skalar). Za rampą **nie wstawiasz
+> żadnego Mul do cykli**.
+>
+> I drugie: samo `× N` daje 0–N, ale rampa **klampuje** (powyżej 1 = ostatni
+> kolor), więc bez **zawijania** (krok 5) nadal zobaczysz jeden przelew, a nie
+> N cykli.
+
 ### A.2. Węzły (po kolei)
 
-1. **Driver — sygnał wejściowy.** Wybierz jedno:
+1. **Driver — sygnał wejściowy** (skalar). Wybierz jedno:
    - **RS Fresnel** (`Nodes ▸ Other ▸ Fresnel`) — output ~0 na wprost, ~1 pod kątem. Klasyczna opalizacja zależna od kąta (jak bańka).
    - **RS State ▸ Facing Ratio** — to samo, inaczej liczone.
    - **RS Curvature** — opalizacja na krawędziach.
    - **dowolna tekstura grubości** (mapa skali szarości) — jeśli chcesz sterować grubością mapą.
-2. **RS Math (Mul)** — `Input1` = Driver, `Input2` = **Film Width**
-   (ile cykli kolorów; np. `3`).
-3. **RS Math (Add)** — `Input1` = wyjście Mul, `Input2` = **Offset**
+2. **RS Math Mul — tryb FLOAT** — `Input1` = Driver (skalar),
+   `Input2` = **Film Width** (np. `3`). To jest jedyne miejsce sterujące
+   **liczbą cykli**. Wyjście dalej skalarne.
+3. **RS Math Add — tryb FLOAT** — `Input1` = wyjście Mul, `Input2` = **Offset**
    (przesuwa barwy; np. `0`).
-4. **RS Math (Power)** *(opcjonalnie)* — `Base` = wyjście Add, `Exponent` =
-   **Power** (kontrast/ostrość przejść; np. `0.7`).
-5. **Zawijanie w pętlę (banding)** — żeby kolory się **powtarzały**, a nie
-   rozciągały raz na 0–1. Dwie drogi:
-   - **a)** w węźle **RS Ramp** włącz **Input Mode / Wrap = Repeat** (jeśli
-     dostępne) — wtedy wartości >1 zawijają się same. Najprościej.
-   - **b)** wstaw **RS Math (Sin)** → **RS Math (Range/Change Range)**
-     z `Old Min/Max = -1..1`, `New Min/Max = 0..1`. To daje gładką oscylację
-     0→1→0 (dokładnie jak `Sin`+`Range` w oryginale).
-6. **RS Ramp** (`Nodes ▸ Color ▸ Ramp`), tryb **Color**: `Input` = wynik kroku 5.
-   Ustaw kolory opalizacji (patrz A.4).
-7. **Output koloru rampy** = gotowy sygnał. **Tu kończy się grupa.**
+4. **RS Math Power — tryb FLOAT** *(opcjonalnie)* — `Base` = wyjście Add,
+   `Exponent` = **Power** (kontrast/ostrość przejść; np. `0.7`).
+5. **Zawijanie w pętlę (banding)** — żeby kolory się **powtarzały** N razy,
+   a nie rozciągały raz na 0–1. Dwie drogi:
+   - **a)** w węźle **RS Ramp** włącz **Wrap / Repeat** na wejściu (jeśli Twój
+     build go ma) — wtedy wartości >1 zawijają się same. Najprościej.
+   - **b)** jeśli nie ma Wrap: wstaw **RS Math Sin (Float)** →
+     **RS Math Range / Change Range** z `Old Min/Max = -1..1`,
+     `New Min/Max = 0..1`. Daje gładką oscylację 0→1→0 powtórzoną tyle razy,
+     ile wynosi Film Width (dokładnie jak `Sin`+`Range` w oryginale karpika).
+   > Wszystkie węzły w krokach 2–5 są **Float** — operują na jednej liczbie
+   > (pozycji w rampie), nie na kolorze.
+6. **RS Ramp** (`Nodes ▸ Color ▸ Ramp`), tryb **Color**: `Input` (skalar) =
+   wynik kroku 5. Ustaw kolory opalizacji (patrz A.4).
+7. **Output koloru rampy** = gotowy sygnał. **Tu kończy się grupa — za rampą
+   nic do cykli.** (Ewentualny Vector Mul/Color Correct tutaj to tylko
+   świadoma korekta jasności/saturacji.)
 
 ### A.3. Graf
 
 ```
-Driver (RS Fresnel / Curvature / tekstura)
+Driver (RS Fresnel / Curvature / tekstura)   ← SKALAR
         │
-   RS Math (Mul: × Film Width)          ← Film Width = liczba cykli kolorów
+   RS Math Mul  (FLOAT)  × Film Width   ← Film Width = liczba cykli (skalar!)
         │
-   RS Math (Add: + Offset)              ← Offset = przesunięcie barw
+   RS Math Add  (FLOAT)  + Offset       ← Offset = przesunięcie barw
         │
-   RS Math (Power: ^ Power)  (opcj.)    ← Power = kontrast przejść
+   RS Math Power (FLOAT) ^ Power (opcj.) ← Power = kontrast przejść
         │
-   [zawijanie: RS Ramp Repeat  LUB  Sin → Range(-1..1→0..1)]
-        │
-   RS Ramp (Color, kolory opalizacji)
+   [zawijanie: RS Ramp Wrap/Repeat  LUB  Sin(Float) → Range(-1..1→0..1)]
+        │            ↑ wszystko powyżej działa na JEDNEJ liczbie (Float)
+   RS Ramp (Color)  ──► tu skalar zmienia się w KOLOR
         │
    ●── OUTPUT COLOR ──►  wepnij w: Reflection ▸ Color
                                     Coat ▸ Color
                                     Emission ▸ Color
                                     Base ▸ Color  (płaski wariant)
+       (za rampą ŻADNEGO Mul do cykli — to tylko psuje kolor)
 ```
 
 ### A.4. Kolory rampy (soap bubble / Newton series)
