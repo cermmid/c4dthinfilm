@@ -39,6 +39,25 @@ test('walking moves the fighter; opponents never overlap', () => {
   assert.ok(gap >= minGap - 1.5, `bodies separated (gap=${gap})`);
 });
 
+test('P2 (facing left) walks in the screen direction of the pressed key', () => {
+  const m = newFight();
+  const f2 = m.fighters[1];
+  assert.equal(f2.facing, -1);
+
+  let x0 = f2.x;
+  run(m, 10, I(), I({ left: true }));
+  assert.ok(f2.x < x0, 'left key walks left (toward opponent)');
+
+  x0 = f2.x;
+  run(m, 10, I(), I({ right: true }));
+  assert.ok(f2.x > x0, 'right key walks right (away)');
+
+  // forward jump drifts toward the opponent too
+  x0 = f2.x;
+  run(m, 30, I(), I({ up: true, left: true }));
+  assert.ok(f2.x < x0, 'forward jump drifts left');
+});
+
 test('jump arc leaves the ground and returns to it', () => {
   const m = newFight();
   const f1 = m.fighters[0];

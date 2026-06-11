@@ -134,7 +134,8 @@ export function updateFighter(f, input, events) {
       if (input.up) {
         f.state = STATES.PREJUMP;
         f.stateTimer = 0;
-        f.jumpDir = fwd ? 1 : back ? -1 : 0;
+        // bake facing in at takeoff so mid-air facing flips can't bend the arc
+        f.jumpDir = fwd ? f.facing : back ? -f.facing : 0;
         break;
       }
       if (input.block) {
@@ -143,10 +144,10 @@ export function updateFighter(f, input, events) {
       }
       if (fwd) {
         f.state = STATES.WALK_F;
-        f.x += f.def.walkSpeed;
+        f.x += f.def.walkSpeed * f.facing;
       } else if (back) {
         f.state = STATES.WALK_B;
-        f.x -= f.def.walkSpeed * 0.8;
+        f.x -= f.def.walkSpeed * 0.8 * f.facing;
       } else {
         f.state = STATES.IDLE;
       }
