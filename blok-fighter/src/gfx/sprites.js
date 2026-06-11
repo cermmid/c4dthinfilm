@@ -1,12 +1,20 @@
 // Procedural pixel-art fighters: every animation frame is a "puppet pose"
 // (joint coordinates on a 36x48 grid, authored facing right, feet at y=47)
-// drawn with chunky limbs, then baked to an offscreen canvas per character
-// palette. Characters share the base skeleton; palette + style flags
-// (cap, stripes, long hair) give each their identity.
+// baked to an offscreen canvas per character palette. The bake happens at
+// 2x density (72x96) so fighters keep their 36x48 world footprint but gain
+// finer pixels: a dark outline, face/clothing detail, and a programmatic
+// rim-light pass (3 tones per material, light from the upper right — the
+// same side as the baked low sun).
+import { darken, lighten, hexToRgb } from './color.js';
 
 export const SPRITE_W = 36;
 export const SPRITE_H = 48;
 export const ORIGIN_X = 18; // sprite x of the fighter origin (feet center)
+
+const PX = 2; // bake density: device px per world px
+const BAKE_W = SPRITE_W * PX;
+const BAKE_H = SPRITE_H * PX;
+const OUTLINE = '#16101e';
 
 const STAND = {
   head: [17, 9], neck: [17, 16], hip: [16, 29],
@@ -110,73 +118,177 @@ function rect(ctx, color, x, y, w, h) {
   ctx.fillRect(x, y, w, h);
 }
 
-function drawPose(ctx, pose, pal, style) {
-  const sh = [pose.neck[0], pose.neck[1] + 2]; // shoulder
-  const hipB = [pose.hip[0] - 1, pose.hip[1]];
-  const hipF = [pose.hip[0] + 1, pose.hip[1]];
+const J = ([x, y]) => [x * PX, y * PX];
 
-  const arm = (elbow, hand, accent) => {
-    line(ctx, pal.top, sh, elbow, 3);
-    line(ctx, pal.top, elbow, hand, 3);
-    if (accent && style.stripes) line(ctx, pal.topAccent, sh, elbow, 1);
-    rect(ctx, pal.skin, hand[0] - 1, hand[1] - 1, 3, 3);
+// One full figure at bake scale. `detail` is false for the outline
+// silhouette pass (mono palette) and true for the real color pass.
+function drawBody(ctx, pose, pal, style, detail) {
+  const head = J(pose.head);
+  const neck = J(pose.neck);
+  const hip = J(pose.hip);
+  const sh = [neck[0], neck[1] + 4]; // shoulder
+  const hipB = [hip[0] - 2, hip[1]];
+  const hipF = [hip[0] + 2, hip[1]];
+
+  const arm = (elbowJ, handJ) => {
+    const elbow = J(elbowJ);
+    const hand = J(handJ);
+    line(ctx, pal.top, sh, elbow, 6);
+    line(ctx, pal.top, elbow, hand, 6);
+    if (style.stripes) line(ctx, pal.topAccent, sh, elbow, 2);
+    if (detail) rect(ctx, pal.topAccent, hand[0] - 3, hand[1] - 5, 6, 2); // cuff
+    rect(ctx, pal.skin, hand[0] - 3, hand[1] - 2, 6, 5);
+    if (detail) rect(ctx, darken(pal.skin, 0.25), hand[0], hand[1], 1, 2); // finger notch
   };
-  const leg = (hipJ, knee, foot, accent) => {
-    line(ctx, pal.pants, hipJ, knee, 4);
-    line(ctx, pal.pants, knee, foot, 4);
-    if (accent && style.stripes) {
-      line(ctx, pal.pantsAccent, hipJ, knee, 1);
-      line(ctx, pal.pantsAccent, knee, foot, 1);
+  const leg = (hipJ, kneeJ, footJ) => {
+    const knee = J(kneeJ);
+    const foot = J(footJ);
+    line(ctx, pal.pants, hipJ, knee, 8);
+    line(ctx, pal.pants, knee, foot, 8);
+    if (style.stripes) {
+      line(ctx, pal.pantsAccent, hipJ, knee, 2);
+      line(ctx, pal.pantsAccent, knee, foot, 2);
+    } else if (detail) {
+      line(ctx, darken(pal.pants, 0.25), hipJ, knee, 1); // jeans seam
     }
-    rect(ctx, pal.shoes, foot[0] - 1, foot[1] - 1, 5, 3);
+    rect(ctx, pal.shoes, foot[0] - 2, foot[1] - 2, 10, 6);
+    if (detail) {
+      if (style.cap) {
+        rect(ctx, '#ffffff', foot[0] - 2, foot[1] + 2, 10, 2); // sneaker sole
+        rect(ctx, darken(pal.shoes, 0.3), foot[0] + 1, foot[1] - 1, 2, 3); // side stripe
+      } else {
+        rect(ctx, lighten(pal.shoes, 0.15), foot[0] - 2, foot[1] + 2, 10, 2); // boot sole
+        rect(ctx, pal.extra, foot[0] + 2, foot[1], 2, 2); // buckle
+      }
+    }
   };
 
   // Back limbs first, then torso, then front limbs, then head.
-  arm(pose.elbowB, pose.handB, false);
-  leg(hipB, pose.kneeB, pose.footB, false);
+  arm(pose.elbowB, pose.handB);
+  leg(hipB, pose.kneeB, pose.footB);
 
-  line(ctx, pal.top, pose.neck, pose.hip, 7);
-  if (!style.stripes) {
-    // band-shirt print
-    rect(ctx, pal.topAccent, pose.neck[0] - 2, pose.neck[1] + 4, 4, 3);
+  line(ctx, pal.top, neck, hip, 14);
+  if (style.stripes) {
+    line(ctx, pal.topAccent, [neck[0] - 6, neck[1] + 2], [hip[0] - 6, hip[1] - 2], 2);
+    if (detail) line(ctx, darken(pal.top, 0.25), [neck[0], neck[1] + 4], [hip[0], hip[1] - 2], 1); // zipper
   } else {
-    line(ctx, pal.topAccent, [pose.neck[0] - 3, pose.neck[1] + 1], [pose.hip[0] - 3, pose.hip[1] - 1], 1);
-  }
-
-  leg(hipF, pose.kneeF, pose.footF, true);
-  arm(pose.elbowF, pose.handF, true);
-
-  // Head
-  const [hx, hy] = pose.head;
-  if (style.hairLong) {
-    if (pose.hairWhirl) {
-      // headbang: hair flying in a circle
-      ctx.fillStyle = pal.hair;
-      for (let a = 0; a < 16; a++) {
-        const ang = (a / 16) * Math.PI * 2;
-        ctx.fillRect(Math.round(hx + Math.cos(ang) * 8) - 1, Math.round(hy + Math.sin(ang) * 7) - 1, 3, 3);
-      }
-    } else {
-      rect(ctx, pal.hair, hx - 5, hy - 4, 10, 6);
-      rect(ctx, pal.hair, hx - 5, hy + 2, 3, 9); // mane down the back
-      rect(ctx, pal.hair, hx - 3, hy + 2, 2, 5);
+    // band-shirt print with a skull-ish notch
+    rect(ctx, pal.topAccent, neck[0] - 4, neck[1] + 7, 8, 6);
+    if (detail) {
+      rect(ctx, pal.top, neck[0] - 2, neck[1] + 9, 2, 2);
+      rect(ctx, pal.top, neck[0] + 1, neck[1] + 9, 1, 2);
     }
   }
-  rect(ctx, pal.skin, hx - 3, hy - 3, 7, 7);
+
+  leg(hipF, pose.kneeF, pose.footF);
+  arm(pose.elbowF, pose.handF);
+
+  // Head
+  const [hx, hy] = head;
   if (style.hairLong) {
-    rect(ctx, pal.hair, hx - 3, hy - 3, 7, 2);
-    rect(ctx, pal.hair, hx - 3, hy - 1, 2, 4);
-  } else if (style.cap) {
-    rect(ctx, pal.top, hx - 3, hy - 4, 7, 3);
-    rect(ctx, pal.top, hx + 3, hy - 2, 3, 1); // brim
-  } else {
-    rect(ctx, pal.hair, hx - 3, hy - 3, 7, 2);
-    rect(ctx, pal.hair, hx - 3, hy - 1, 1, 3);
+    if (pose.hairWhirl) {
+      // headbang: hair flying in a circle, two-tone strand pairs
+      for (let a = 0; a < 16; a++) {
+        const ang = (a / 16) * Math.PI * 2;
+        ctx.fillStyle = detail && (a & 1) ? darken(pal.hair, 0.3) : pal.hair;
+        ctx.fillRect(Math.round(hx + Math.cos(ang) * 16) - 2, Math.round(hy + Math.sin(ang) * 14) - 2, 5, 5);
+      }
+    } else {
+      rect(ctx, pal.hair, hx - 10, hy - 8, 20, 12);
+      rect(ctx, pal.hair, hx - 10, hy + 4, 6, 18); // mane down the back
+      rect(ctx, pal.hair, hx - 6, hy + 4, 4, 10);
+    }
   }
-  // eye + chain/stud accent
-  rect(ctx, '#181010', hx + 1, hy, 1, 1);
-  if (style.cap) rect(ctx, pal.extra, pose.neck[0] - 2, pose.neck[1] + 1, 4, 1);
-  else rect(ctx, pal.extra, pose.neck[0] - 3, pose.neck[1] + 2, 1, 1);
+  rect(ctx, pal.skin, hx - 6, hy - 6, 14, 14);
+  if (style.hairLong) {
+    rect(ctx, pal.hair, hx - 6, hy - 6, 14, 4);
+    rect(ctx, pal.hair, hx - 6, hy - 2, 4, 8);
+    if (detail && !pose.hairWhirl) {
+      // darker strands give the mane texture
+      const dk = darken(pal.hair, 0.35);
+      rect(ctx, dk, hx - 9, hy + 4, 2, 16);
+      rect(ctx, dk, hx - 5, hy + 5, 2, 8);
+      rect(ctx, dk, hx - 7, hy - 7, 2, 3);
+      rect(ctx, dk, hx + 2, hy - 5, 2, 2);
+    }
+  } else if (style.cap) {
+    rect(ctx, pal.top, hx - 6, hy - 8, 14, 6);
+    rect(ctx, pal.top, hx + 6, hy - 4, 6, 2); // brim
+    if (detail) rect(ctx, pal.topAccent, hx - 6, hy - 3, 12, 1); // cap band
+  } else {
+    rect(ctx, pal.hair, hx - 6, hy - 6, 14, 4);
+    rect(ctx, pal.hair, hx - 6, hy - 2, 2, 6);
+  }
+  if (detail) {
+    // face: brow, eye with pupil, mouth, jaw shade, ear
+    rect(ctx, darken(pal.skin, 0.4), hx + 1, hy - 2, 4, 1);
+    rect(ctx, '#f0ece0', hx + 2, hy, 2, 2);
+    rect(ctx, '#181010', hx + 3, hy, 1, 2);
+    rect(ctx, darken(pal.skin, 0.45), hx + 2, hy + 5, 3, 1);
+    rect(ctx, darken(pal.skin, 0.2), hx - 4, hy + 7, 10, 1);
+    rect(ctx, darken(pal.skin, 0.15), hx - 4, hy, 2, 3);
+    // chain / stud accent
+    if (style.cap) rect(ctx, pal.extra, neck[0] - 4, neck[1] + 2, 8, 2);
+    else rect(ctx, pal.extra, neck[0] - 6, neck[1] + 4, 2, 2);
+  }
+}
+
+// Bake-time rim light: light comes from the upper right. Pixels whose
+// up-right neighbour is open (transparent or outline) get a warm highlight,
+// pixels open to the lower left get a shadow tone.
+function shadePixels(ctx) {
+  const img = ctx.getImageData(0, 0, BAKE_W, BAKE_H);
+  const d = img.data;
+  const src = new Uint8ClampedArray(d);
+  const [olR, olG, olB] = hexToRgb(OUTLINE);
+  const idx = (x, y) => (y * BAKE_W + x) * 4;
+  const open = (x, y) => {
+    if (x < 0 || y < 0 || x >= BAKE_W || y >= BAKE_H) return true;
+    const i = idx(x, y);
+    if (src[i + 3] === 0) return true;
+    return src[i] === olR && src[i + 1] === olG && src[i + 2] === olB;
+  };
+  const cache = new Map();
+  const tone = (i, light) => {
+    const key = (light ? 1 << 24 : 0) | (src[i] << 16) | (src[i + 1] << 8) | src[i + 2];
+    let t = cache.get(key);
+    if (!t) {
+      t = light
+        ? [src[i] + (255 - src[i]) * 0.25, src[i + 1] + (240 - src[i + 1]) * 0.25, src[i + 2] + (224 - src[i + 2]) * 0.25]
+        : [src[i] * 0.7, src[i + 1] * 0.7, src[i + 2] * 0.7];
+      t = t.map(Math.round);
+      cache.set(key, t);
+    }
+    return t;
+  };
+  for (let y = 0; y < BAKE_H; y++) {
+    for (let x = 0; x < BAKE_W; x++) {
+      const i = idx(x, y);
+      if (src[i + 3] === 0) continue;
+      if (src[i] === olR && src[i + 1] === olG && src[i + 2] === olB) continue;
+      let t = null;
+      if (open(x + 1, y - 1)) t = tone(i, true);
+      else if (open(x - 1, y + 1)) t = tone(i, false);
+      if (t) {
+        d[i] = t[0];
+        d[i + 1] = t[1];
+        d[i + 2] = t[2];
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+function drawPose(ctx, pose, pal, style) {
+  const mono = Object.fromEntries(Object.keys(pal).map((k) => [k, OUTLINE]));
+  for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    ctx.save();
+    ctx.translate(ox, oy);
+    drawBody(ctx, pose, mono, style, false);
+    ctx.restore();
+  }
+  drawBody(ctx, pose, pal, style, true);
+  shadePixels(ctx);
 }
 
 export class SpriteBank {
@@ -190,7 +302,8 @@ export class SpriteBank {
     return ANIMS[anim] || ANIMS.idle;
   }
 
-  // Returns a baked 36x48 canvas, facing right.
+  // Returns a baked 72x96 canvas (36x48 world units at 2x density),
+  // facing right. Draw it with an explicit 36x48 destination size.
   get(def, alt, anim, frameIdx) {
     const frames = this.animFrames(def, anim);
     const pose = frames[Math.min(frameIdx, frames.length - 1)] ?? 'stand';
@@ -198,8 +311,8 @@ export class SpriteBank {
     let c = this.cache.get(key);
     if (!c) {
       c = document.createElement('canvas');
-      c.width = SPRITE_W;
-      c.height = SPRITE_H;
+      c.width = BAKE_W;
+      c.height = BAKE_H;
       const ctx = c.getContext('2d');
       drawPose(ctx, POSES[pose], alt ? def.altPalette : def.palette, def.style);
       this.cache.set(key, c);

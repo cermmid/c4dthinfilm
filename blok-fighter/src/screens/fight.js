@@ -3,7 +3,7 @@ import {
 } from '../sim/constants.js';
 import { Match } from '../sim/match.js';
 import { pushbox, hurtboxes, toWorld, activePhase } from '../sim/combat.js';
-import { SPRITE_H, ORIGIN_X } from '../gfx/sprites.js';
+import { SPRITE_W, SPRITE_H, ORIGIN_X } from '../gfx/sprites.js';
 import { GROUND_Y } from '../gfx/background.js';
 import { drawHUD } from '../gfx/hud.js';
 import { drawTextShadow } from '../gfx/pixelfont.js';
@@ -104,10 +104,10 @@ export class FightScreen {
     if (f.invuln > 0 && (f.stateTimer & 2)) ctx.globalAlpha = 0.5;
     if (f.comboFlash > 0 && (f.comboFlash & 1)) ctx.globalAlpha = 0.6;
     if (f.facing === 1) {
-      ctx.drawImage(sprite, sx - ORIGIN_X, sy);
+      ctx.drawImage(sprite, sx - ORIGIN_X, sy, SPRITE_W, SPRITE_H);
     } else {
       ctx.scale(-1, 1);
-      ctx.drawImage(sprite, -(sx + ORIGIN_X), sy);
+      ctx.drawImage(sprite, -(sx + ORIGIN_X), sy, SPRITE_W, SPRITE_H);
     }
     ctx.restore();
   }
