@@ -1,10 +1,11 @@
 import {
-  SCREEN_WIDTH, SCREEN_HEIGHT, STAGE_WIDTH, STATES, PHASES, FIGHT_FRAMES,
+  SCREEN_WIDTH, SCREEN_HEIGHT, STATES, PHASES, FIGHT_FRAMES,
 } from '../sim/constants.js';
 import { Match } from '../sim/match.js';
 import { pushbox, hurtboxes, toWorld, activePhase } from '../sim/combat.js';
 import { SPRITE_W, SPRITE_H, ORIGIN_X } from '../gfx/sprites.js';
 import { GROUND_Y } from '../gfx/background.js';
+import { Camera } from '../gfx/camera.js';
 import { drawHUD } from '../gfx/hud.js';
 import { drawTextShadow } from '../gfx/pixelfont.js';
 import { playEvents } from '../core/audio.js';
@@ -43,7 +44,8 @@ export class FightScreen {
     this.defs = defs;
     this.alts = alts;
     this.match = new Match(defs[0], defs[1]);
-    this.camX = (STAGE_WIDTH - SCREEN_WIDTH) / 2;
+    this.camera = new Camera();
+    this.camera.reset();
     this.shake = 0;
     this.sparks = [];
     this.endDelay = 0;
@@ -78,10 +80,7 @@ export class FightScreen {
     this.sparks = this.sparks.filter((s) => s.life > 0);
     if (this.banner && --this.banner.frames <= 0) this.banner = null;
 
-    // camera follows the midpoint
-    const mid = (m.fighters[0].x + m.fighters[1].x) / 2;
-    const target = Math.max(0, Math.min(STAGE_WIDTH - SCREEN_WIDTH, mid - SCREEN_WIDTH / 2));
-    this.camX += (target - this.camX) * 0.15;
+    this.camera.update(m.fighters[0], m.fighters[1]);
 
     if (m.phase === PHASES.MATCH_END && ++this.endDelay > 40) {
       this.game.goto('result', {
@@ -91,7 +90,7 @@ export class FightScreen {
   }
 
   drawFighter(ctx, f, alt) {
-    const sx = Math.round(f.x - this.camX);
+    const sx = Math.round(f.x);
     const sy = Math.round(GROUND_Y - f.y - SPRITE_H + 1);
 
     // shadow stays on the ground
@@ -116,9 +115,9 @@ export class FightScreen {
     const draw = (box, color) => {
       const r = toWorld(box, f);
       ctx.strokeStyle = color;
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 1 / this.camera.qzoom;
       ctx.strokeRect(
-        Math.round(r.x1 - this.camX) + 0.5, Math.round(GROUND_Y - r.y2) + 0.5,
+        Math.round(r.x1) + 0.5, Math.round(GROUND_Y - r.y2) + 0.5,
         r.x2 - r.x1, r.y2 - r.y1,
       );
     };
@@ -151,11 +150,10 @@ export class FightScreen {
   }
 
   render(ctx) {
-    ctx.save();
-    if (this.shake > 0) {
-      ctx.translate((Math.random() * 4 - 2) | 0, (Math.random() * 3 - 1.5) | 0);
-    }
-    this.game.background.draw(ctx, this.camX);
+    const shakeX = this.shake > 0 ? (Math.random() * 4 - 2) | 0 : 0;
+    const shakeY = this.shake > 0 ? (Math.random() * 3 - 1.5) | 0 : 0;
+    this.camera.begin(ctx, shakeX, shakeY);
+    this.game.background.drawWorld(ctx, this.camera.viewLeft);
 
     // draw the fighter who attacked most recently on top
     const [f1, f2] = this.match.fighters;
@@ -163,7 +161,7 @@ export class FightScreen {
     for (const f of order) this.drawFighter(ctx, f, f.playerIndex === 1 && this.alts[1]);
 
     for (const s of this.sparks) {
-      const sx = Math.round(s.x - this.camX);
+      const sx = Math.round(s.x);
       const sy = Math.round(GROUND_Y - s.y);
       ctx.fillStyle = s.color;
       const r = 9 - s.life;
@@ -174,6 +172,9 @@ export class FightScreen {
     if (this.game.input.toggles.debug) {
       for (const f of this.match.fighters) this.drawDebugBoxes(ctx, f);
     }
+
+    this.game.background.drawForeground(ctx, this.camera.viewLeft);
+    this.camera.end(ctx);
 
     drawHUD(ctx, this.match, this.defs);
 
@@ -187,7 +188,6 @@ export class FightScreen {
       const scale = b.big ? 4 : b.small ? 2 : 3;
       drawTextShadow(ctx, b.text, SCREEN_WIDTH / 2, b.small ? 64 : 88, b.color, scale, 'center');
     }
-    ctx.restore();
   }
 
   exit() {}
