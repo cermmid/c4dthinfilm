@@ -1,14 +1,18 @@
 import { SCREEN_WIDTH, SCREEN_HEIGHT } from '../sim/constants.js';
 
-// Internal low-res canvas, blitted to the page canvas at the largest
-// integer scale that fits the window — crisp chunky pixels.
+// All drawing uses 384x216 "virtual" coordinates, but the internal canvas
+// is baked at 2x density so high-detail art (sprites, background) can draw
+// finer pixels via explicit destination sizes. A baseline 2x transform set
+// in beginFrame() keeps every existing draw call working unchanged.
+export const RENDER_SCALE = 2;
+
 export class Renderer {
   constructor(pageCanvas) {
     this.page = pageCanvas;
     this.pageCtx = pageCanvas.getContext('2d');
     this.canvas = document.createElement('canvas');
-    this.canvas.width = SCREEN_WIDTH;
-    this.canvas.height = SCREEN_HEIGHT;
+    this.canvas.width = SCREEN_WIDTH * RENDER_SCALE;
+    this.canvas.height = SCREEN_HEIGHT * RENDER_SCALE;
     this.ctx = this.canvas.getContext('2d');
     this.ctx.imageSmoothingEnabled = false;
 
@@ -35,8 +39,16 @@ export class Renderer {
     this.scale = scale;
   }
 
+  beginFrame() {
+    this.ctx.setTransform(RENDER_SCALE, 0, 0, RENDER_SCALE, 0, 0);
+    this.ctx.imageSmoothingEnabled = false;
+  }
+
   blit(withScanlines) {
-    if (withScanlines) this.ctx.drawImage(this.scanlines, 0, 0);
+    if (withScanlines) {
+      this.ctx.setTransform(RENDER_SCALE, 0, 0, RENDER_SCALE, 0, 0);
+      this.ctx.drawImage(this.scanlines, 0, 0);
+    }
     this.pageCtx.drawImage(this.canvas, 0, 0, this.page.width, this.page.height);
   }
 }

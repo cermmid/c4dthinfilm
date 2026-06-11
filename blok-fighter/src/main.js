@@ -39,6 +39,7 @@ startLoop({
     game.screen.update(input.poll());
   },
   render() {
+    renderer.beginFrame();
     game.screen.render(renderer.ctx);
     renderer.blit(input.toggles.scanlines);
   },
